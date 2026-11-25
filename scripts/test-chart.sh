@@ -444,13 +444,13 @@ assert_not_contains 'name: radar-integration-write$'                 "no write r
 assert_not_contains 'name: radar-cloud-owner-integration-write$'     "no owner write binding by default"
 echo
 
-render "opt-in with the stock admin owner grants Argo CD actions" $CLOUD --set cloud.defaultRbac.integrationWrite.gitops.owner=true
+render "opt-in with the stock admin owner grants Argo CD actions" $CLOUD --set cloud.defaultRbac.integrationWrite.argocd.owner=true
 assert_contains 'name: radar-integration-write$'                     "write role rendered"
 assert_contains 'name: radar-cloud-owner-integration-write$'         "owner-only write binding rendered"
 assert_not_contains 'name: radar-cloud-member-integration-write$'    "no member write binding"
 echo
 
-render "explicit true with a custom owner role grants integration writes" $CLOUD --set cloud.defaultRbac.ownerClusterRole=platform-owner --set cloud.defaultRbac.integrationWrite.gitops.owner=true
+render "explicit true with a custom owner role grants integration writes" $CLOUD --set cloud.defaultRbac.ownerClusterRole=platform-owner --set cloud.defaultRbac.integrationWrite.argocd.owner=true
 assert_contains 'name: radar-integration-write$'                     "explicit opt-in renders the role"
 echo
 
@@ -458,8 +458,16 @@ render "legacy values (integrationWrite absent) follow the default: off" $CLOUD 
 assert_not_contains 'name: radar-integration-write$'                 "absent map stays off"
 echo
 
-render "string false must not enable integration writes" $CLOUD --set-string cloud.defaultRbac.integrationWrite.gitops.owner=false --skip-schema-validation
+render "string false must not enable integration writes" $CLOUD --set-string cloud.defaultRbac.integrationWrite.argocd.owner=false --skip-schema-validation
 assert_not_contains 'name: radar-integration-write$'                 "string-false write grant stays off"
+echo
+
+render "string false must not enable the owner tier write binding" $CLOUD --set cloud.defaultRbac.integrationWrite.argocd.owner=true --set-string cloud.defaultRbac.owner=false --skip-schema-validation
+assert_not_contains 'name: radar-integration-write$'                 "disabled owner tier has no write grant"
+echo
+
+render "string false must not enable integration write collections" $CLOUD --set cloud.defaultRbac.integrationWrite.argocd.owner=true --set rbac.crdGroups.argo=false --set-string rbac.crdGroups.all=false --skip-schema-validation
+assert_not_contains 'name: radar-integration-write$'                 "disabled collections have no write grant"
 echo
 
 if [[ $FAIL -eq 0 ]]; then

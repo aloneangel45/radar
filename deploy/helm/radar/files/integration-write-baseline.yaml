@@ -1,14 +1,15 @@
 # Explicit Radar Cloud owner write policy for integration actions, NOT the connector
 # service account's rules. Additions require review. Adding resources or verbs to a
-# capability expands every install that has it enabled: release-note the change.
+# capability expands every install that has it enabled. Use a separate switch
+# for grants to a different integration.
 # grant: stock vendor installs don't give the built-in admin/edit roles this write.
 # existing: stock vendor aggregation (or the built-in roles) already grant it; no rule here.
-# withhold: this add-on grants nothing pending review; Kubernetes has no deny rule.
-# Grants are cluster-wide full-object writes: RBAC can't limit a patch to the fields an action sets.
-# actions lists every HTTP route and MCP tool action that needs the row, including indirect targets.
+# withhold: this add-on adds no rule; the caller’s existing permissions apply.
+# RBAC grants full-object writes. The release can scope bindings to namespaces.
+# actions lists integration HTTP routes and MCP tool actions that need the row, including indirect targets.
 capabilities:
-  gitops:
-    # Off by default, including when cloud.defaultRbac.integrationWrite.gitops.owner is absent (e.g. --reuse-values).
+  argocd:
+    # Off by default, including when cloud.defaultRbac.integrationWrite.argocd.owner is absent (e.g. --reuse-values).
     default: false
 entries:
   - group: "argoproj.io"
@@ -16,7 +17,7 @@ entries:
     verbs: ["get", "patch"]
     scope: Namespaced
     collection: "argo"
-    capability: gitops
+    capability: argocd
     decision: grant
     reason: "Stock Argo CD aggregates no argoproj.io rules into admin or edit. Patching an Application delegates the Argo CD controller's deployment authority; see the chart README."
     source: "pkg/gitops/operations.go; Argo CD v3.5.2 manifests/install.yaml (no aggregate-to-admin/edit ClusterRoles)"
@@ -34,12 +35,23 @@ entries:
       - "MCP manage_gitops tool=argocd action=rollback"
       - "MCP manage_gitops tool=argocd action=suspend"
       - "MCP manage_gitops tool=argocd action=resume"
+  - group: "argoproj.io"
+    resources: ["workflows"]
+    verbs: ["get", "patch"]
+    scope: Namespaced
+    collection: "argo"
+    capability: workflows
+    decision: withhold
+    reason: "Stopping a Workflow uses the caller's permissions. A grant on workflows would allow patches to the whole object, so this add-on does not grant it."
+    source: "internal/server/workflow_stop.go; docs/integrations.md"
+    actions:
+      - "POST /api/workflows/{namespace}/{name}/stop"
   - group: "source.toolkit.fluxcd.io"
     resources: ["gitrepositories", "helmrepositories", "ocirepositories", "helmcharts", "buckets"]
     verbs: ["get", "patch"]
     scope: Namespaced
     collection: "flux"
-    capability: gitops
+    capability: flux
     decision: existing
     reason: "Stock flux-edit aggregates into edit and admin. Sync with source also patches the whole source chain, including a HelmChart and its repository, possibly in another namespace."
     source: "https://github.com/fluxcd/flux2/blob/v2.4.0/manifests/rbac/edit.yaml"
@@ -57,7 +69,7 @@ entries:
     verbs: ["get", "patch"]
     scope: Namespaced
     collection: "flux"
-    capability: gitops
+    capability: flux
     decision: existing
     reason: "Stock flux-edit aggregates into edit and admin."
     source: "https://github.com/fluxcd/flux2/blob/v2.4.0/manifests/rbac/edit.yaml"
@@ -75,7 +87,7 @@ entries:
     verbs: ["get", "patch"]
     scope: Namespaced
     collection: "flux"
-    capability: gitops
+    capability: flux
     decision: existing
     reason: "Stock flux-edit aggregates into edit and admin."
     source: "https://github.com/fluxcd/flux2/blob/v2.4.0/manifests/rbac/edit.yaml"
@@ -93,7 +105,7 @@ entries:
     verbs: ["get", "patch"]
     scope: Namespaced
     collection: "flux"
-    capability: gitops
+    capability: flux
     decision: existing
     reason: "Stock flux-edit aggregates into edit and admin."
     source: "https://github.com/fluxcd/flux2/blob/v2.4.0/manifests/rbac/edit.yaml"

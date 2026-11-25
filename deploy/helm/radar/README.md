@@ -327,24 +327,18 @@ with one switch per capability:
 cloud:
   defaultRbac:
     integrationWrite:
-      gitops:
+      argocd:
         owner: false  # Set true to opt in
 ```
 
-Today the table grants one thing: `get` and `patch` on Argo CD Applications
-(`argoproj.io/applications`) in all namespaces, through a `*-integration-write`
-ClusterRole bound to `radar:owner` and `cloud:owner`. Members and viewers get
-nothing from it. The other rows record decisions that add no rule: Flux and
-Argo Rollouts writes are already granted to `admin` and `edit` by the vendors'
-stock aggregated roles, and Velero run messages (`downloadrequests`) are
-withheld pending review. CloudNativePG actions add no write grant; their
-existing caller permissions continue to decide access.
+The switch grants `get` and `patch` on Argo CD Applications
+(`argoproj.io/applications`) through a `*-integration-write` ClusterRole bound
+to `radar:owner` and `cloud:owner`. Flux and Argo Rollouts use the vendors’
+stock roles that aggregate into `admin` and `edit`. Velero, Argo Workflow Stop,
+and CloudNativePG actions continue to use the caller’s existing grants.
 
-The grant is off by default for every owner role: the default owner is `admin`
-bound cluster-wide, deliberately without cluster-scoped writes, while patching an
-Application lets the Argo CD controller create cluster-scoped resources (the
-built-in `default` AppProject allows them), widening that boundary. For a
-`cluster-admin` owner, the grant adds nothing.
+The grant is off by default for every owner role. An owner bound to
+`cluster-admin` already has Application patch access.
 
 - `false` (default): off. This removes only this add-on. Kubernetes RBAC is additive:
   vendor aggregation, other roles and your own bindings still apply.
@@ -354,54 +348,43 @@ The add-on also requires `cloud.enabled`, `rbac.create`,
 `cloud.defaultRbac.create`, `cloud.defaultRbac.owner`, and the `argo`
 collection (`rbac.crdGroups.argo` or `all`). If `rbac.namespaces` is set, the
 chart creates a RoleBinding in each listed namespace. Cloud actions use the
-caller's Kubernetes identity. `rbac.additionalRules` extends the collector
-ServiceAccount, which is the identity used for in-cluster actions without authentication.
+caller’s Kubernetes identity, including MCP clients and confirmed actions in
+Radar Diagnose. `rbac.additionalRules` extends the collector ServiceAccount,
+which is the identity used for in-cluster actions without authentication.
 
-**What `get` and `patch` on Applications allow.** Kubernetes RBAC can't limit
-a patch to the fields an action sets, and the grant works from any client, not
-only Radar. A holder can:
+**Authority delegated.** Kubernetes grants access to the entire Application.
+The patch permission applies through any Kubernetes client and covers deployment
+configuration, project assignment, and sync operations. These requests use
+Kubernetes authorization. The Argo CD controller then uses its own deployment
+credentials, which can extend to cluster-scoped resources and to other clusters.
+Review the [controller credentials](https://argo-cd.readthedocs.io/en/stable/operator-manual/security/#cluster-rbac),
+eligible [AppProjects](https://argo-cd.readthedocs.io/en/stable/user-guide/projects/),
+and any Kubernetes admission controls before granting this access.
 
-- change an Application's sources, destination, sync policy, labels, status and
-  `spec.project`. An Application in Argo CD's namespace may use any existing
-  AppProject; elsewhere, the project's `sourceNamespaces` decide which
-  Application namespaces it permits. The original project is not a fixed boundary;
-- start operations, including a sync to another revision or with locally
-  supplied manifests. Through argocd-server, local manifests always need
-  `override`; another revision needs it only when `argocd-cm` enables
-  `application.sync.requireOverridePrivilegeForRevisionSync` (off by default);
-- so use the Argo CD controller's deployment authority, often cluster-admin and
-  possibly on remote clusters that Argo CD manages.
-
-It does not allow creating or deleting Applications, or administering
-AppProjects. Argo CD's own user and project RBAC, including its `get` permission,
-and argocd-server's request checks are not consulted for actions through Radar
-or `kubectl`. Kubernetes `get` exposes the whole Application.
-
-The project's source-repository allowlist is checked against the Application's
-spec only. A directly written sync operation can name its own source, which the
-controller renders without that check. Application patch access therefore lets
-a holder deploy from a repository the project doesn't allow, within the
-project's destination, kind and namespace limits. The controller also enforces
-sync windows (Argo CD 2.11 and later). Source integrity (GPG) covers Git sources
-only; on Argo CD 3.x, a sync with local manifests can bypass it.
-
-The default binding covers every namespace. To limit access to specific
-Applications, leave the add-on off and use a RoleBinding with `resourceNames`.
-Even one Application can delegate the controller's deployment authority.
+The namespace setting scopes access to Application objects. Those Applications
+may deploy into different namespaces or clusters. To limit the grant to named
+Applications, leave the add-on off and manage RoleBindings with `resourceNames`.
+Each named Application still delegates controller authority.
 
 **Upgrades.** To turn it on, set
-`cloud.defaultRbac.integrationWrite.gitops.owner=true` and apply it with a chart
+`cloud.defaultRbac.integrationWrite.argocd.owner=true` and apply it with a chart
 upgrade (substitute your release name and namespace):
 
 ```bash
 helm upgrade radar skyhook/radar -n radar --reuse-values \
-  --set cloud.defaultRbac.integrationWrite.gitops.owner=true
+  --set cloud.defaultRbac.integrationWrite.argocd.owner=true
 ```
 
 On `helm upgrade --reuse-values` from an older chart, a missing key follows the
-capability's declared default (`false` for gitops), so it stays off. An existing
-explicit `true` setting is preserved. Updating only the Radar binary,
-including Radar Cloud one-click self-upgrade, installs no RBAC.
+capability's declared default (`false` for `argocd`), so it stays off. An existing
+explicit `true` setting is preserved. Apply the chart through its normal
+deployment workflow. For an installation managed by Argo CD or Flux, change the
+values in Git. To revoke the add-on, set the switch to `false` and apply the
+chart. If Argo CD manages the Radar release, [sync with pruning enabled](https://argo-cd.readthedocs.io/en/stable/user-guide/auto_sync/#automatic-pruning).
+Verify that the `*-cloud-owner-integration-write` ClusterRoleBinding, or the
+RoleBinding in each configured namespace, has been removed. Review other
+bindings, changes made to Applications while the grant was on, and pending
+operations the Argo CD controller can still run.
 
 ### Radar Cloud background services (`radar:system`)
 

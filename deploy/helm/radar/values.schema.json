@@ -363,7 +363,7 @@
               "type": "object",
               "additionalProperties": false,
               "properties": {
-                "gitops": {
+                "argocd": {
                   "type": "object",
                   "additionalProperties": false,
                   "properties": {

@@ -3,7 +3,6 @@ package k8s
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -33,7 +32,7 @@ type integrationWriteEntry struct {
 
 type integrationWritePolicy struct {
 	Capabilities map[string]struct {
-		Default string `json:"default"`
+		Default *bool `json:"default"`
 	} `json:"capabilities"`
 	Entries []integrationWriteEntry `json:"entries"`
 }
@@ -57,8 +56,8 @@ func integrationWriteBaseline(t *testing.T) integrationWritePolicy {
 func TestIntegrationWriteBaselinePolicy(t *testing.T) {
 	policy := integrationWriteBaseline(t)
 	for name, capability := range policy.Capabilities {
-		if capability.Default != "true" && capability.Default != "false" {
-			t.Errorf("capability %s must declare default true or false, got %q", name, capability.Default)
+		if capability.Default == nil || *capability.Default {
+			t.Fatalf("capability %s must default to false", name)
 		}
 	}
 	chart, err := loader.Load(filepath.Join("..", "..", "deploy", "helm", "radar"))
@@ -84,6 +83,9 @@ func TestIntegrationWriteBaselinePolicy(t *testing.T) {
 			t.Errorf("invalid write group: %+v", entry)
 		}
 		if entry.Decision == "grant" {
+			if entry.Scope != "Namespaced" {
+				t.Errorf("grant row %s must support namespace-scoped bindings", entry.Group)
+			}
 			if _, ok := policy.Capabilities[entry.Capability]; !ok {
 				t.Errorf("grant row %s needs a declared capability switch, got %q", entry.Group, entry.Capability)
 			}
@@ -121,8 +123,8 @@ func TestIntegrationWriteBaselinePolicy(t *testing.T) {
 	for name, capability := range policy.Capabilities {
 		declared = append(declared, name)
 		switches, _ := writeValues[name].(map[string]interface{})
-		if got := fmt.Sprint(switches["owner"]); got != capability.Default || len(switches) != 1 {
-			t.Errorf("values.yaml integrationWrite.%s = %v, want only owner: %s", name, switches, capability.Default)
+		if got, ok := switches["owner"].(bool); !ok || got != *capability.Default || len(switches) != 1 {
+			t.Errorf("values.yaml integrationWrite.%s = %v, want only owner: %t", name, switches, *capability.Default)
 		}
 		node, _ := schemaCapabilities[name].(map[string]interface{})
 		owner, _ := node["properties"].(map[string]interface{})["owner"].(map[string]interface{})
@@ -150,7 +152,7 @@ func assertIntegrationWriteGrant(t *testing.T, policy integrationWritePolicy, do
 	t.Helper()
 	var want []rbacv1.PolicyRule
 	for _, entry := range policy.Entries {
-		if entry.Decision == "grant" && entry.Capability == "gitops" {
+		if entry.Decision == "grant" && entry.Capability == "argocd" {
 			want = append(want, rbacv1.PolicyRule{APIGroups: []string{entry.Group}, Resources: entry.Resources, Verbs: entry.Verbs})
 		}
 	}
@@ -184,10 +186,10 @@ func TestIntegrationWriteOwnerSwitch(t *testing.T) {
 	policy := integrationWriteBaseline(t)
 	dropMap := func(rbac map[string]interface{}) { delete(rbac, "integrationWrite") }
 	dropCapability := func(rbac map[string]interface{}) {
-		delete(rbac["integrationWrite"].(map[string]interface{}), "gitops")
+		delete(rbac["integrationWrite"].(map[string]interface{}), "argocd")
 	}
 	dropKey := func(rbac map[string]interface{}) {
-		delete(rbac["integrationWrite"].(map[string]interface{})["gitops"].(map[string]interface{}), "owner")
+		delete(rbac["integrationWrite"].(map[string]interface{})["argocd"].(map[string]interface{}), "owner")
 	}
 	for _, tc := range []struct {
 		name, overrides string
@@ -197,23 +199,23 @@ func TestIntegrationWriteOwnerSwitch(t *testing.T) {
 		{name: "default with stock admin"},
 		{name: "default with cluster-admin", overrides: "cloud.defaultRbac.ownerClusterRole=cluster-admin"},
 		{name: "default with a custom owner role", overrides: "cloud.defaultRbac.ownerClusterRole=platform-owner"},
-		{name: "true with a custom owner role", overrides: "cloud.defaultRbac.ownerClusterRole=platform-owner,cloud.defaultRbac.integrationWrite.gitops.owner=true", granted: true},
-		{name: "true with stock admin", overrides: "cloud.defaultRbac.integrationWrite.gitops.owner=true", granted: true},
-		{name: "false", overrides: "cloud.defaultRbac.integrationWrite.gitops.owner=false"},
-		{name: "false with cluster-admin", overrides: "cloud.defaultRbac.ownerClusterRole=cluster-admin,cloud.defaultRbac.integrationWrite.gitops.owner=false"},
+		{name: "true with a custom owner role", overrides: "cloud.defaultRbac.ownerClusterRole=platform-owner,cloud.defaultRbac.integrationWrite.argocd.owner=true", granted: true},
+		{name: "true with stock admin", overrides: "cloud.defaultRbac.integrationWrite.argocd.owner=true", granted: true},
+		{name: "false", overrides: "cloud.defaultRbac.integrationWrite.argocd.owner=false"},
+		{name: "false with cluster-admin", overrides: "cloud.defaultRbac.ownerClusterRole=cluster-admin,cloud.defaultRbac.integrationWrite.argocd.owner=false"},
 		{name: "old values missing map", editDefaults: dropMap},
 		{name: "old values missing map, custom owner role", editDefaults: dropMap, overrides: "cloud.defaultRbac.ownerClusterRole=platform-owner"},
 		{name: "old values missing capability", editDefaults: dropCapability},
 		{name: "old values missing key", editDefaults: dropKey},
-		{name: "old values missing map, explicit false", editDefaults: dropMap, overrides: "cloud.defaultRbac.integrationWrite.gitops.owner=false"},
-		{name: "old values missing map, explicit true", editDefaults: dropMap, overrides: "cloud.defaultRbac.ownerClusterRole=platform-owner,cloud.defaultRbac.integrationWrite.gitops.owner=true", granted: true},
-		{name: "customer-managed RBAC", overrides: "cloud.defaultRbac.create=false,cloud.defaultRbac.integrationWrite.gitops.owner=true"},
-		{name: "owner tier off", overrides: "cloud.defaultRbac.owner=false,cloud.defaultRbac.integrationWrite.gitops.owner=true"},
-		{name: "OSS", overrides: "cloud.enabled=false,cloud.defaultRbac.integrationWrite.gitops.owner=true"},
-		{name: "RBAC disabled", overrides: "rbac.create=false,cloud.defaultRbac.integrationWrite.gitops.owner=true"},
-		{name: "Argo collection off", overrides: "rbac.crdGroups.argo=false,cloud.defaultRbac.integrationWrite.gitops.owner=true"},
-		{name: "Argo collection off, all on", overrides: "rbac.crdGroups.argo=false,rbac.crdGroups.all=true,cloud.defaultRbac.integrationWrite.gitops.owner=true", granted: true},
-		{name: "member and viewer tiers off", overrides: "cloud.defaultRbac.member=false,cloud.defaultRbac.viewer=false,cloud.defaultRbac.integrationWrite.gitops.owner=true", granted: true},
+		{name: "old values missing map, explicit false", editDefaults: dropMap, overrides: "cloud.defaultRbac.integrationWrite.argocd.owner=false"},
+		{name: "old values missing map, explicit true", editDefaults: dropMap, overrides: "cloud.defaultRbac.ownerClusterRole=platform-owner,cloud.defaultRbac.integrationWrite.argocd.owner=true", granted: true},
+		{name: "customer-managed RBAC", overrides: "cloud.defaultRbac.create=false,cloud.defaultRbac.integrationWrite.argocd.owner=true"},
+		{name: "owner tier off", overrides: "cloud.defaultRbac.owner=false,cloud.defaultRbac.integrationWrite.argocd.owner=true"},
+		{name: "OSS", overrides: "cloud.enabled=false,cloud.defaultRbac.integrationWrite.argocd.owner=true"},
+		{name: "RBAC disabled", overrides: "rbac.create=false,cloud.defaultRbac.integrationWrite.argocd.owner=true"},
+		{name: "Argo collection off", overrides: "rbac.crdGroups.argo=false,cloud.defaultRbac.integrationWrite.argocd.owner=true"},
+		{name: "Argo collection off, all on", overrides: "rbac.crdGroups.argo=false,rbac.crdGroups.all=true,cloud.defaultRbac.integrationWrite.argocd.owner=true", granted: true},
+		{name: "member and viewer tiers off", overrides: "cloud.defaultRbac.member=false,cloud.defaultRbac.viewer=false,cloud.defaultRbac.integrationWrite.argocd.owner=true", granted: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			docs := renderIntegrationWriteChart(t, tc.overrides, tc.editDefaults)
@@ -229,8 +231,8 @@ func TestIntegrationWriteOwnerSwitch(t *testing.T) {
 }
 
 func TestIntegrationWriteDoesNotChangeExistingManifests(t *testing.T) {
-	on := renderCloudChart(t, "rbac.helm=true,cloud.defaultRbac.integrationWrite.gitops.owner=true", nil)
-	off := renderCloudChart(t, "rbac.helm=true,cloud.defaultRbac.integrationWrite.gitops.owner=false", nil)
+	on := renderCloudChart(t, "rbac.helm=true,cloud.defaultRbac.integrationWrite.argocd.owner=true", nil)
+	off := renderCloudChart(t, "rbac.helm=true,cloud.defaultRbac.integrationWrite.argocd.owner=false", nil)
 	for name, rendered := range on {
 		if name != "radar/templates/cloud-rbac-integration-write.yaml" && !bytes.Equal([]byte(rendered), []byte(off[name])) {
 			t.Errorf("integration write add-on changed existing manifest %s", name)

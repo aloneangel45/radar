@@ -19,21 +19,20 @@ import (
 // new family can't skip the table. Integration families act on integration
 // custom resources; workload routes also accept Argo Rollouts.
 var (
-	integrationRouteFamilies = []string{"argo", "flux", "rollouts", "velero", "gitops", "cnpg", "policy"}
+	integrationRouteFamilies = []string{"argo", "flux", "rollouts", "workflows", "velero", "gitops", "cnpg", "policy", "capi"}
 	// Built-in kinds (cronjobs, nodes, pods), generic edits of any object as
 	// the caller (resources), Helm, Radar's own settings, sessions and
 	// connections, and read-only queries sent as POST.
-	// capi's connect reads a kubeconfig Secret and switches Radar's context; it
-	// writes no Cluster API object.
 	nonIntegrationRouteFamilies = []string{
-		"agent", "application-evidence", "capi", "cloud", "cluster", "config", "connection", "contexts", "cronjobs", "curl",
+		"agent", "application-evidence", "cloud", "cluster", "config", "connection", "contexts", "cronjobs", "curl",
 		"desktop", "diagnose", "github", "helm", "integrations", "nodes", "opencost", "pods",
 		"portforwards", "prometheus", "resources", "settings", "trace", "traffic", "usage-data",
 		"version-check", "whats-new",
 	}
-	// Read-only queries sent as POST inside an integration family.
-	readOnlyIntegrationRoutes = []string{
+	// Routes that write no cluster objects.
+	nonMutatingIntegrationRoutes = []string{
 		"POST /api/gitops/write-evidence",
+		"POST /api/capi/clusters/{ns}/{name}/connect",
 		"POST /api/cnpg/clusters/{namespace}/{name}/protection/preview",
 	}
 )
@@ -56,7 +55,7 @@ func integrationWriteActions(method, route string) ([]string, error) {
 		return nil, nil
 	case !slices.Contains(integrationRouteFamilies, family):
 		return nil, fmt.Errorf("%s: classify /api/%s as an integration or non-integration route family", action, family)
-	case slices.Contains(readOnlyIntegrationRoutes, action):
+	case slices.Contains(nonMutatingIntegrationRoutes, action):
 		return nil, nil
 	case strings.Contains(route, "{action}"):
 		var names []string
@@ -68,9 +67,9 @@ func integrationWriteActions(method, route string) ([]string, error) {
 		case route == "/api/cnpg/clusters/{namespace}/{name}/actions/{action}":
 			names = cnpgsvc.ClusterActions()
 		case route == "/api/cnpg/scheduledbackups/{namespace}/{name}/actions/{action}":
-			names = []string{"suspend", "resume", "run", "setSchedule", "repairMethod"}
+			names = cnpgsvc.ScheduleActions()
 		case route == "/api/cnpg/poolers/{namespace}/{name}/actions/{action}":
-			names = []string{"pause", "resume"}
+			names = poolerActions
 		default:
 			return nil, fmt.Errorf("%s dispatches on {action}; enumerate its actions here", action)
 		}
@@ -131,7 +130,7 @@ func TestIntegrationWriteActionsHaveReviewedRows(t *testing.T) {
 		if slices.Contains([]string{http.MethodGet, http.MethodHead, http.MethodOptions, http.MethodTrace, http.MethodConnect}, method) {
 			return nil
 		}
-		if action := method + " " + route; slices.Contains(readOnlyIntegrationRoutes, action) {
+		if action := method + " " + route; slices.Contains(nonMutatingIntegrationRoutes, action) {
 			seenReadOnly[action] = true
 		}
 		actions, err := integrationWriteActions(method, route)
@@ -156,9 +155,9 @@ func TestIntegrationWriteActionsHaveReviewedRows(t *testing.T) {
 	for action := range listed {
 		t.Errorf("files/integration-write-baseline.yaml lists %q, which is not a registered integration action route", action)
 	}
-	for _, action := range readOnlyIntegrationRoutes {
+	for _, action := range nonMutatingIntegrationRoutes {
 		if !seenReadOnly[action] {
-			t.Errorf("readOnlyIntegrationRoutes lists %q, which is not a registered write-method route", action)
+			t.Errorf("nonMutatingIntegrationRoutes lists %q, which is not a registered write-method route", action)
 		}
 	}
 }
