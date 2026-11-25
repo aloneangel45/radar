@@ -7,19 +7,7 @@ set:
   cloud.url: wss://cloud.example
   cloud.clusterName: test
 tests:
-  - it: defaults off with the stock admin owner role
-    asserts:
-      - hasDocuments:
-          count: 0
-  - it: defaults off with a cluster-admin owner role
-    set:
-      cloud.defaultRbac.ownerClusterRole: cluster-admin
-    asserts:
-      - hasDocuments:
-          count: 0
-  - it: explicit opt-in grants owners get and patch on Argo CD Applications with the stock admin role
-    set:
-      cloud.defaultRbac.integrationWrite.argocd.owner: true
+  - it: grants only get and patch on Argo CD Applications to the stock owner by default
     asserts:
       - hasDocuments:
           count: 2
@@ -63,7 +51,6 @@ tests:
         documentIndex: 1
   - it: scopes the owner add-on to configured namespaces
     set:
-      cloud.defaultRbac.integrationWrite.argocd.owner: true
       rbac.namespaces: [argocd, apps]
     asserts:
       - hasDocuments:
@@ -82,10 +69,9 @@ tests:
           path: metadata.namespace
           value: apps
         documentIndex: 2
-  - it: true grants with a custom owner role
+  - it: grants with a custom owner role by default
     set:
       cloud.defaultRbac.ownerClusterRole: platform-owner
-      cloud.defaultRbac.integrationWrite.argocd.owner: true
     asserts:
       - hasDocuments:
           count: 2
@@ -110,31 +96,31 @@ tests:
       - hasDocuments:
           count: 0
   # null deletes the key, as an older --reuse-values tree lacks it entirely.
-  - it: a missing integrationWrite map follows the argocd default (false)
+  - it: a missing integrationWrite map follows the argocd default (true)
     set:
       cloud.defaultRbac.integrationWrite: null
     asserts:
       - hasDocuments:
-          count: 0
-  - it: a missing integrationWrite map stays off with a custom owner role
+          count: 2
+  - it: a missing integrationWrite map inherits the default with a custom owner role
     set:
       cloud.defaultRbac.integrationWrite: null
       cloud.defaultRbac.ownerClusterRole: platform-owner
     asserts:
       - hasDocuments:
-          count: 0
-  - it: a missing argocd map follows the argocd default (false)
+          count: 2
+  - it: a missing argocd map follows the argocd default (true)
     set:
       cloud.defaultRbac.integrationWrite.argocd: null
     asserts:
       - hasDocuments:
-          count: 0
-  - it: a missing owner key follows the argocd default (false)
+          count: 2
+  - it: a missing owner key follows the argocd default (true)
     set:
       cloud.defaultRbac.integrationWrite.argocd.owner: null
     asserts:
       - hasDocuments:
-          count: 0
+          count: 2
   - it: respects customer-managed RBAC
     set:
       cloud.defaultRbac.create: false

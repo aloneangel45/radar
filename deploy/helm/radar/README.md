@@ -328,7 +328,7 @@ cloud:
   defaultRbac:
     integrationWrite:
       argocd:
-        owner: false  # Set true to opt in
+        owner: true  # Set false to opt out
 ```
 
 The switch grants `get` and `patch` on Argo CD Applications
@@ -337,12 +337,10 @@ to `radar:owner` and `cloud:owner`. Flux and Argo Rollouts use the vendors’
 stock roles that aggregate into `admin` and `edit`. Velero, Argo Workflow Stop,
 and CloudNativePG actions continue to use the caller’s existing grants.
 
-The grant is off by default for every owner role. An owner bound to
-`cluster-admin` already has Application patch access.
-
-- `false` (default): off. This removes only this add-on. Kubernetes RBAC is additive:
-  vendor aggregation, other roles and your own bindings still apply.
-- `true`: on with any owner role, including a custom one.
+The grant is on by default for chart-managed Cloud owners, including owners
+with a custom base role. Set `owner: false` to disable the add-on. Kubernetes
+RBAC is additive, so other bindings and vendor aggregation can still grant
+access. An owner bound to `cluster-admin` already has Application patch access.
 
 The add-on also requires `cloud.enabled`, `rbac.create`,
 `cloud.defaultRbac.create`, `cloud.defaultRbac.owner`, and the `argo`
@@ -366,21 +364,20 @@ may deploy into different namespaces or clusters. To limit the grant to named
 Applications, leave the add-on off and manage RoleBindings with `resourceNames`.
 Each named Application still delegates controller authority.
 
-**Upgrades.** To turn it on, set
-`cloud.defaultRbac.integrationWrite.argocd.owner=true` and apply it with a chart
-upgrade (substitute your release name and namespace):
+**Upgrades.** Upgrading the chart adds this permission to eligible Cloud owners.
+Older values files that omit the key inherit `true`, including with
+`helm upgrade --reuse-values`. A saved `false` continues to disable the grant
+when the upgrade reuses that value. To opt out, set
+`cloud.defaultRbac.integrationWrite.argocd.owner=false` in the release values
+before applying the chart:
 
 ```bash
 helm upgrade radar skyhook/radar -n radar --reuse-values \
-  --set cloud.defaultRbac.integrationWrite.argocd.owner=true
+  --set cloud.defaultRbac.integrationWrite.argocd.owner=false
 ```
 
-On `helm upgrade --reuse-values` from an older chart, a missing key follows the
-capability's declared default (`false` for `argocd`), so it stays off. An existing
-explicit `true` setting is preserved. Apply the chart through its normal
-deployment workflow. For an installation managed by Argo CD or Flux, change the
-values in Git. To revoke the add-on, set the switch to `false` and apply the
-chart. If Argo CD manages the Radar release, [sync with pruning enabled](https://argo-cd.readthedocs.io/en/stable/user-guide/auto_sync/#automatic-pruning).
+For an installation managed by Argo CD or Flux, change the values in Git.
+If Argo CD manages the Radar release, [sync with pruning enabled](https://argo-cd.readthedocs.io/en/stable/user-guide/auto_sync/#automatic-pruning).
 Verify that the `*-cloud-owner-integration-write` ClusterRoleBinding, or the
 RoleBinding in each configured namespace, has been removed. Review other
 bindings, changes made to Applications while the grant was on, and pending

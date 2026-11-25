@@ -439,23 +439,27 @@ assert_not_contains 'name: radar-cluster-read$'                 "no cluster-read
 assert_not_contains 'name: radar-cloud-viewer-cluster-read$'    "no tier bindings outside cloud mode"
 echo
 
-render "integration writes are off by default: the stock admin owner gets no Argo CD actions" $CLOUD
-assert_not_contains 'name: radar-integration-write$'                 "no write role by default"
-assert_not_contains 'name: radar-cloud-owner-integration-write$'     "no owner write binding by default"
-echo
-
-render "opt-in with the stock admin owner grants Argo CD actions" $CLOUD --set cloud.defaultRbac.integrationWrite.argocd.owner=true
+render "the stock Cloud owner gets Argo CD actions by default" $CLOUD
 assert_contains 'name: radar-integration-write$'                     "write role rendered"
 assert_contains 'name: radar-cloud-owner-integration-write$'         "owner-only write binding rendered"
 assert_not_contains 'name: radar-cloud-member-integration-write$'    "no member write binding"
 echo
 
-render "explicit true with a custom owner role grants integration writes" $CLOUD --set cloud.defaultRbac.ownerClusterRole=platform-owner --set cloud.defaultRbac.integrationWrite.argocd.owner=true
-assert_contains 'name: radar-integration-write$'                     "explicit opt-in renders the role"
+render "explicit false disables the Cloud owner write grant on upgrade" $CLOUD --is-upgrade --set cloud.defaultRbac.integrationWrite.argocd.owner=false
+assert_not_contains 'name: radar-integration-write$'                 "no write role"
+assert_not_contains 'name: radar-cloud-owner-integration-write$'     "no owner write binding"
 echo
 
-render "legacy values (integrationWrite absent) follow the default: off" $CLOUD --set cloud.defaultRbac.integrationWrite=null
-assert_not_contains 'name: radar-integration-write$'                 "absent map stays off"
+render "legacy values (integrationWrite absent) follow the default: on" $CLOUD --is-upgrade --set cloud.defaultRbac.integrationWrite=null
+assert_contains 'name: radar-integration-write$'                     "absent map inherits the grant"
+echo
+
+render "malformed integrationWrite map cannot fall back to the grant" $CLOUD --set-string cloud.defaultRbac.integrationWrite=false --skip-schema-validation
+assert_not_contains 'name: radar-integration-write$'                 "invalid integrationWrite map stays off"
+echo
+
+render "malformed argocd map cannot fall back to the grant" $CLOUD --set-string cloud.defaultRbac.integrationWrite.argocd=false --skip-schema-validation
+assert_not_contains 'name: radar-integration-write$'                 "invalid argocd map stays off"
 echo
 
 render "string false must not enable integration writes" $CLOUD --set-string cloud.defaultRbac.integrationWrite.argocd.owner=false --skip-schema-validation

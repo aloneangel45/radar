@@ -9,8 +9,8 @@
 # actions lists integration HTTP routes and MCP tool actions that need the row, including indirect targets.
 capabilities:
   argocd:
-    # Off by default, including when cloud.defaultRbac.integrationWrite.argocd.owner is absent (e.g. --reuse-values).
-    default: false
+    # Used when cloud.defaultRbac.integrationWrite.argocd.owner is absent (e.g. --reuse-values).
+    default: true
 entries:
   - group: "argoproj.io"
     resources: ["applications"]

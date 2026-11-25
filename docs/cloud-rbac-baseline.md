@@ -120,10 +120,11 @@ route and MCP tool action that uses the row, including indirect targets). Only
 (vendor aggregation already grants them). Velero, Argo Workflow Stop, and
 CloudNativePG actions use the caller’s existing grants.
 Each capability has one switch, `cloud.defaultRbac.integrationWrite.<capability>.owner`
-(boolean). The `argocd` switch defaults to `false` for every owner role, including
-when the key is absent on `--reuse-values`. Set it to `true` to opt in. The grant
-follows `rbac.namespaces` when configured and delegates the deployment authority
-of the Argo CD controller. Tests fail when a new integration
+(boolean). The `argocd` switch defaults to `true` for chart-managed Cloud owners,
+including when the key is absent on `--reuse-values` and when the base owner role
+is custom. Set it to `false` in the release values before a chart upgrade to opt
+out. The grant follows `rbac.namespaces` when configured and delegates the
+deployment authority of the Argo CD controller. Tests fail when a new integration
 action route or MCP tool action has no row. The
 [chart README](../deploy/helm/radar/README.md#cloud-owner-integration-writes)
 describes what the Applications grant allows and how upgrades apply it.

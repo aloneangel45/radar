@@ -11,18 +11,19 @@ capability's default from files/integration-write-baseline.yaml.
 {{- if $writeEnabled -}}
 {{- $root := . -}}
 {{- $policy := .Files.Get "files/integration-write-baseline.yaml" | fromYaml -}}
-{{- $switches := dict -}}
-{{- if and (hasKey $rbac "integrationWrite") (kindIs "map" $rbac.integrationWrite) -}}
-{{- $switches = $rbac.integrationWrite -}}
-{{- end -}}
+{{- $switches := $rbac.integrationWrite -}}
 {{- $enabled := dict -}}
+{{- if or (kindIs "invalid" $switches) (kindIs "map" $switches) -}}
 {{- range $capability, $spec := $policy.capabilities -}}
-{{- $on := and (kindIs "bool" $spec.default) $spec.default -}}
-{{- $switch := index $switches $capability -}}
-{{- if and (kindIs "map" $switch) (hasKey $switch "owner") (not (kindIs "invalid" $switch.owner)) -}}
-{{- $on = and (kindIs "bool" $switch.owner) $switch.owner -}}
+{{- $switch := index ($switches | default dict) $capability -}}
+{{- if or (kindIs "invalid" $switch) (kindIs "map" $switch) -}}
+{{- $owner := index ($switch | default dict) "owner" -}}
+{{- if kindIs "invalid" $owner -}}
+{{- $owner = $spec.default -}}
 {{- end -}}
-{{- $_ := set $enabled $capability $on -}}
+{{- $_ := set $enabled $capability (and (kindIs "bool" $owner) $owner) -}}
+{{- end -}}
+{{- end -}}
 {{- end -}}
 {{- $rules := list -}}
 {{- $collections := .Values.rbac.crdGroups -}}
