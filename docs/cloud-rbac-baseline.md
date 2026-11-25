@@ -108,26 +108,21 @@ namespace RoleBinding does not restrict an existing cluster-wide default binding
 so disable the defaults first. Product organization roles and saved-investigation
 sharing are separate concerns; this chart change does not redefine them.
 
-## Write add-on
+## Managed Owner permissions
 
-A separate, owner-only add-on grants writes that Radar's integration actions need
-and stock vendor installs don't give the built-in roles. Its
-[reviewed write table](../deploy/helm/radar/files/integration-write-baseline.yaml)
-uses the read table's fields plus `verbs`, `capability` and `actions` (every HTTP
-route and MCP tool action that uses the row, including indirect targets). Only
-`grant` rows render; today that is `get`/`patch` on Argo CD Applications, bound to
-`radar:owner` and `cloud:owner`. Flux and Argo Rollouts writes are `existing`
-(vendor aggregation already grants them). Velero, Argo Workflow Stop, and
-CloudNativePG actions use the caller’s existing grants.
-Each capability has one switch, `cloud.defaultRbac.integrationWrite.<capability>.owner`
-(boolean). The `argocd` switch defaults to `true` for chart-managed Cloud owners,
-including when the key is absent on `--reuse-values` and when the base owner role
-is custom. Set it to `false` in the release values before a chart upgrade to opt
-out. The grant follows `rbac.namespaces` when configured and delegates the
-deployment authority of the Argo CD controller. Tests fail when a new integration
-action route or MCP tool action has no row. The
-[chart README](../deploy/helm/radar/README.md#cloud-owner-integration-writes)
-describes what the Applications grant allows and how upgrades apply it.
+Each chart-approved capability gets an exact role bound to a dedicated
+`radar:owner-access:<capability>` group. Hub attaches the enabled groups to
+eligible Owners on their authenticated requests. Radar admits only the
+groups its installation approved. Grants cover entire resources, and the
+Kubernetes apiserver evaluates all of the caller's roles.
+
+Standard approvals cover Argo CD Applications, CloudNativePG administration,
+and Velero backup runs and schedules. All managed Velero grants require
+unscoped built-in Owner roles. Velero
+backup data and deletion require individual cluster approval and activation
+in Hub. The [chart guide](../deploy/helm/radar/README.md#cloud-owner-permissions)
+covers scope and the configuration. A customer-managed role or vendor
+aggregate can grant the same access independently.
 
 ## Rollout and verification
 

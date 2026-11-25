@@ -11,6 +11,14 @@ capabilities:
   argocd:
     # Used when cloud.defaultRbac.integrationWrite.argocd.owner is absent (e.g. --reuse-values).
     default: true
+  velero:
+    default: true
+  cnpg:
+    default: true
+  velero-download:
+    default: false
+  velero-delete:
+    default: false
 entries:
   - group: "argoproj.io"
     resources: ["applications"]
@@ -206,9 +214,9 @@ entries:
     verbs: ["create", "get", "delete"]
     scope: Namespaced
     collection: "velero"
-    capability: velero
-    decision: withhold
-    reason: "Pending its own review. Radar returns parsed run messages, not the signed URL, but the grant would let a holder request any download target directly, including BackupContents (every backed-up object, Secrets included)."
+    capability: velero-download
+    decision: grant
+    reason: "Explicit cluster approval is required because the permission covers full backup contents as well as logs."
     source: "internal/server/velero_results.go; https://github.com/vmware-tanzu/velero/blob/v1.16.0/pkg/apis/velero/v1/download_request_types.go"
     actions:
       - "POST /api/velero/{kind}/{namespace}/{name}/messages"
@@ -221,8 +229,8 @@ entries:
     scope: Namespaced
     collection: "velero"
     capability: velero
-    decision: withhold
-    reason: "Schedule changes use the caller's existing roles."
+    decision: grant
+    reason: "Owners can pause, resume, and edit Velero schedules."
     source: "internal/server/velero_schedule_pause.go; internal/server/velero_backup_now.go"
     actions:
       - "POST /api/velero/schedules/{namespace}/{name}/backup"
@@ -234,8 +242,8 @@ entries:
     scope: Namespaced
     collection: "velero"
     capability: velero
-    decision: withhold
-    reason: "Manual backups use the caller's existing roles."
+    decision: grant
+    reason: "Owners can start a backup from a schedule."
     source: "internal/server/velero_backup_now.go"
     actions:
       - "POST /api/velero/schedules/{namespace}/{name}/backup"
@@ -244,9 +252,9 @@ entries:
     verbs: ["list", "create"]
     scope: Namespaced
     collection: "velero"
-    capability: velero
-    decision: withhold
-    reason: "Deleting stored backup data uses the caller's existing roles."
+    capability: velero-delete
+    decision: grant
+    reason: "Explicit cluster approval is required for deletion of stored backup data."
     source: "internal/server/velero_delete.go"
     actions:
       - "POST /api/velero/backups/{namespace}/{name}/delete"
@@ -256,8 +264,8 @@ entries:
     scope: Namespaced
     collection: "cloudnativePg"
     capability: cnpg
-    decision: withhold
-    reason: "No additional CloudNativePG write grant is introduced; actions keep the caller's existing roles."
+    decision: grant
+    reason: "Owners can administer existing CloudNativePG clusters, including operations that alter their topology."
     source: "internal/cnpg/actions.go; internal/cnpg/actions_maintenance.go; internal/cnpg/protection.go; internal/cnpg/recovery.go"
     actions:
       - "POST /api/cnpg/clusters/{namespace}/{name}/actions/{action} action=backup"
@@ -282,8 +290,8 @@ entries:
     scope: Namespaced
     collection: "cloudnativePg"
     capability: cnpg
-    decision: withhold
-    reason: "Status writes can promote or restart a primary; no additional CloudNativePG write grant is introduced."
+    decision: grant
+    reason: "Status writes can promote or restart a primary."
     source: "internal/cnpg/actions.go"
     actions:
       - "POST /api/cnpg/clusters/{namespace}/{name}/actions/{action} action=switchover"
@@ -294,8 +302,8 @@ entries:
     scope: Namespaced
     collection: "cloudnativePg"
     capability: cnpg
-    decision: withhold
-    reason: "Backup creation keeps the caller's existing roles; no additional CloudNativePG write grant is introduced."
+    decision: grant
+    reason: "Owners can request backups of existing clusters."
     source: "internal/cnpg/actions.go"
     actions:
       - "POST /api/cnpg/clusters/{namespace}/{name}/actions/{action} action=backup"
@@ -306,8 +314,8 @@ entries:
     scope: Namespaced
     collection: "cloudnativePg"
     capability: cnpg
-    decision: withhold
-    reason: "Schedule writes keep the caller's existing roles; no additional CloudNativePG write grant is introduced."
+    decision: grant
+    reason: "Owners can manage scheduled backups."
     source: "internal/cnpg/actions.go; internal/cnpg/protection.go"
     actions:
       - "POST /api/cnpg/scheduledbackups/{namespace}/{name}/actions/{action} action=suspend"
@@ -321,8 +329,8 @@ entries:
     scope: Namespaced
     collection: "cloudnativePg"
     capability: cnpg
-    decision: withhold
-    reason: "Pooler writes keep the caller's existing roles; no additional CloudNativePG write grant is introduced."
+    decision: grant
+    reason: "Owners can manage existing poolers."
     source: "internal/cnpg/pooler_actions.go"
     actions:
       - "POST /api/cnpg/poolers/{namespace}/{name}/actions/{action} action=pause"
